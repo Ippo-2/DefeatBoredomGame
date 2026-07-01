@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Battle Arena</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 2rem; text-align: center; }
+    .game-container { max-width: 600px; margin: auto; background: #fff; padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.2); position: relative; }
+    .status { margin-bottom: 1rem; }
+    .health-bar { width: 100%; background: #ddd; border-radius: 4px; margin: 0.5rem 0; }
+    .bar { height: 20px; border-radius: 4px; }
+    .player-bar { background: #58D68D; }
+    .enemy-bar { background: #EC7063; }
+    .controls button { margin: 0.5rem; padding: 0.8rem 1.2rem; font-size: 1rem; border: none; border-radius: 4px; cursor: pointer; background: #0078d7; color: #fff; }
+    .controls button:disabled { background: #999; cursor: not-allowed; }
+    .controls button:hover:not(:disabled) { background: #005fa3; }
+    #log { margin-top: 1rem; text-align: left; font-size: 0.9rem; max-height: 200px; overflow-y: auto; }
+    #overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 8px; }
+    #overlay h2 { margin-bottom: 1rem; }
+    #overlay button { padding: 0.8rem 1.2rem; font-size: 1rem; border: none; border-radius: 4px; cursor: pointer; background: #28a745; color: #fff; }
+    #overlay button:hover { background: #218838; }
+  </style>
+</head>
+<body>
+  <div class="game-container">
+    <h1>Battle Arena</h1>
+    <div class="status">
+      <p id="playerHealth">Player Health: 100</p>
+      <div class="health-bar"><div id="playerBar" class="bar player-bar" style="width:100%"></div></div>
+      <p id="enemyType">Enemy: Normal</p>
+      <p id="enemyHealth">Enemy Health: 50</p>
+      <div class="health-bar"><div id="enemyBar" class="bar enemy-bar" style="width:100%"></div></div>
+    </div>
+    <div class="controls">
+      <button id="attackBtn" onclick="playerMove('attack')">Attack</button>
+      <button id="shieldBtn" onclick="playerMove('shield')">Shield</button>
+      <button id="healBtn" onclick="playerMove('heal')">Heal</button>
+    </div>
+    <div id="log"></div>
+    <div id="overlay">
+      <h2>Game Over</h2>
+      <p id="stats"></p>
+      <button onclick="retryGame()">Retry</button>
+    </div>
+  </div>
+
+  <script>
+    let playerHealth = 100;
+    let enemyHealth = 50;
+    let enemyCount = 1;
+    let shieldValue = 0;
+    let gameOver = false;
+    let healCooldown = 0; 
+    let enemyTurnCounter = 0; 
+    let defeatedEnemies = 0;
+    let playerTurn = true; 
+    function randomInRange(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function critMultiplier() {
+      return 1.2 + Math.random() * 0.3; 
+    }
+    // Condition #1: Else-if
+    function setEnemyHP() {
+      if (enemyCount % 5 === 0) {
+        enemyHealth = 70; 
+        document.getElementById("enemyType").textContent = `Enemy: Boss (#${enemyCount})`;
+      } else if (enemyCount === 3 || enemyCount === 8 || enemyCount === 13) {
+        enemyHealth = 60; 
+        document.getElementById("enemyType").textContent = `Enemy: Mini-Boss (#${enemyCount})`;
+      } else {
+        enemyHealth = 50; 
+        document.getElementById("enemyType").textContent = `Enemy: Normal (#${enemyCount})`;
+      }
+    }
+
+    function toggleButtons(enable) {
+      document.getElementById("attackBtn").disabled = !enable;
+      document.getElementById("shieldBtn").disabled = !enable;
+      document.getElementById("healBtn").disabled = !enable;
+    }
+
+    function playerMove(action) {
+      if (gameOver) return;
+      if (!playerTurn) {
+        logAction("Wait for the enemy to move!");
+        return;
+      }
+      // Condition #2: Switch-case
+      let result;
+      switch(action) {
+        case 'attack':
+          let dmg = randomInRange(10, 40);
+          if (Math.random() < 0.1) { 
+            dmg = Math.floor(dmg * critMultiplier());
+            result = `Critical Damage: ${dmg}`;
+          } else {
+            result = `Damage: ${dmg}`;
+          }
+          enemyHealth -= dmg;
+          break;
+        case 'shield':
+          shieldValue = randomInRange(15, 20);
+          result = `Shield: ${shieldValue} (next attack reduced)`;
+          break;
+        case 'heal':
+          if (healCooldown < 2) {
+            result = "Heal not ready yet!";
+            logAction(result);
+            updateUI();
+            return;
+          }
+          let healAmt = randomInRange(30, 70);
+          playerHealth += healAmt;
+          result = `Heal: ${healAmt}`;
+          healCooldown = 0;
+          break;
+      }
+
+      if (enemyHealth <= 0) {
+        defeatedEnemies++;
+        enemyCount++;
+        setEnemyHP();
+      }
+
+      updateUI();
+      logAction(`Your Move: ${action}, Result: ${result}, Player HP: ${playerHealth}, Enemy HP: ${enemyHealth}`);
+
+      sendToSheet("Player", action, result, playerHealth, enemyHealth, document.getElementById("enemyType").textContent);
+
+      playerTurn = false; 
+      toggleButtons(false);
+
+      if (playerHealth > 0) {
+        setTimeout(enemyMove, 1000);
+      }
+    }
+
+    function enemyMove() {
+      if (gameOver) return;
+      healCooldown++;
+      enemyTurnCounter++;
+      let action = 'attack';
+      let result;
+        // Condition #3: If-else
+      if (enemyTurnCounter % 3 === 0 && Math.random() < 0.1) {
+        let healAmt = Math.floor(enemyHealth * 0.1);
+        enemyHealth += healAmt;
+        result = `Heal: ${healAmt}`;
+        action = 'heal';
+      } else {
+        let dmg = randomInRange(10, 40);
+        if (Math.random() < 0.1) {
+          dmg = Math.floor(dmg * critMultiplier());
+          result = `Critical Damage: ${dmg}`;
+        } else {
+          result = `Damage: ${dmg}`;
+        }
+        if (shieldValue > 0) {
+          dmg = Math.max(0, dmg - shieldValue);
+          shieldValue = 0;
+        }
+        playerHealth -= dmg;
+      }
+
+      if (playerHealth <= 0) {
+        logAction("Player has died. Game Over.");
+        endGame();
+      }
+
+      updateUI();
+      logAction(`Enemy Move: ${action}, Result: ${result}, Player HP: ${playerHealth}, Enemy HP: ${enemyHealth}`);
+
+      sendToSheet("Enemy", action, result, playerHealth, enemyHealth, document.getElementById("enemyType").textContent);
+
+      playerTurn = true; 
+      toggleButtons(true);
+    }
+
+    function sendToSheet(who, move, result, playerHP, enemyHP, enemyType) {
+      const params = new URLSearchParams({
+        who,
+        move,
+        result,
+        playerHP,
+        enemyHP,
+        enemyType
+      });
+
+      fetch("https://script.google.com/macros/s/AKfycbx9apvoJQ2CxsWSBjcImkHE_SBxi4u-2-56nz6SA9msNWpVe2edziGz1TFu1hDhFbQU2Q/exec", {
+        method: "POST",
+        body: params
+      })
+      .then(response => response.text())
+      .then(text => console.log("Sheet response:", text))
+      .catch(err => console.error("Error sending to sheet:", err));
+    }
+
+        function updateUI() {
+      document.getElementById('playerHealth').textContent = `Player Health: ${playerHealth}`;
+      document.getElementById('enemyHealth').textContent = `Enemy Health: ${enemyHealth}`;
+      document.getElementById('playerBar').style.width = Math.max(0, playerHealth) + "%";
+      document.getElementById('enemyBar').style.width = Math.max(0, enemyHealth) + "%";
+    }
+
+    function logAction(text) {
+      const log = document.getElementById('log');
+      log.innerHTML += `<p>${text}</p>`;
+    }
+
+    function endGame() {
+      gameOver = true;
+      document.getElementById('overlay').style.display = 'flex';
+      document.getElementById('stats').textContent = `You defeated ${defeatedEnemies} enemies.`;
+      toggleButtons(false); 
+    }
+
+    function retryGame() {
+      playerHealth = 100;
+      enemyCount = 1;
+      shieldValue = 0;
+      gameOver = false;
+      healCooldown = 0;
+      enemyTurnCounter = 0;
+      defeatedEnemies = 0;
+      playerTurn = true; 
+      document.getElementById('log').innerHTML = '';
+
+      // ITERATION #1: for loop
+      for (let i = 0; i < 5; i++) {
+        console.log("Reset loop iteration " + i);
+      }
+
+      // ITERATION #2: while loop 
+      while (playerHealth > 100) {
+        playerHealth--;
+      }
+      while (enemyHealth > 100) {
+        enemyHealth--;
+      }
+
+      setEnemyHP();
+      updateUI();
+      document.getElementById('overlay').style.display = 'none';
+      toggleButtons(true); 
+    }
+
+    function toggleButtons(enable) {
+      document.getElementById("attackBtn").disabled = !enable;
+      document.getElementById("shieldBtn").disabled = !enable;
+      document.getElementById("healBtn").disabled = !enable;
+    }
+
+    function sendToSheet(who, move, result, playerHP, enemyHP, enemyType) {
+      const params = new URLSearchParams({
+        who,
+        move,
+        result,
+        playerHP,
+        enemyHP,
+        enemyType
+      });
+
+      fetch("https://script.google.com/macros/s/AKfycbx9apvoJQ2CxsWSBjcImkHE_SBxi4u-2-56nz6SA9msNWpVe2edziGz1TFu1hDhFbQU2Q/exec", {
+        method: "POST",
+        body: params
+      })
+      .then(response => response.text())
+      .then(text => console.log("Sheet response:", text))
+      .catch(err => console.error("Error sending to sheet:", err));
+    }
+
+    setEnemyHP();
+    updateUI();
+    toggleButtons(true); 
+  </script>
+</body>
+</html>
+
